@@ -46,11 +46,11 @@
 - **English:** Smooth hover magnification, running-app dot indicators, drag-and-drop pinning, **Downloads Stack**, and **Interactive Recycle Bin** with live item count badge.
 - **العربية:** شريط تطبيقات انسيابي أسفل الشاشة مع تكبير عند التمرير، مؤشرات البرامج المفتوحة، **Downloads Stack**، و**سلة مهملات تفاعلية** بعداد عناصر.
 
-### 6. System HUD, Music Visualizer, Clock, Weather & Prayer, Calendar, Focus & Notes
-- **System HUD:** Live CPU, RAM, Disk, Network Rx/Tx graph, Ping, Local & Public IP (with privacy masking).
-- **Music & Live Audio Visualizer:** Native Windows SMTC + smart browser media detection with 16-bar real-time visualizer and album art.
-- **Weather & Prayer Times:** Live weather via Open-Meteo + accurate Cairo prayer times & Hijri date.
-- **Productivity Suite:** Digital Clock, Interactive Monthly Calendar, 25/5 Pomodoro Focus Timer, and Auto-Saving Quick Notes (`notes.txt`).
+### 6. System HUD, Music Visualizer, Clock, Weather & Prayer, Calendar, Focus & Notes | شاشة النظام والموسيقى والطقس والإنتاجية
+- **System HUD | شاشة المراقبة:** Live CPU, RAM, Disk, Network Rx/Tx graph, Ping, Local & Public IP (with privacy masking) — متابعة حية للمعالج والرام والشبكة والبينج مع خيار إخفاء الـ IP.
+- **Music & Live Audio Visualizer | مشغل الموسيقى والمعادل الحي:** Native Windows SMTC + smart browser media detection with 16-bar real-time visualizer and album art — تحكم بالموسيقى من Spotify/YouTube/Anghami مع 16 عمود إيقاع متحرك وغلاف الألبوم.
+- **Weather & Prayer Times | الطقس ومواقيت الصلاة:** Live weather via Open-Meteo + accurate Cairo prayer times & Hijri date — حالة الطقس ومواقيت الصلاة الدقيقة والتاريخ الهجري.
+- **Productivity Suite | أدوات الإنتاجية:** Digital Clock, Interactive Monthly Calendar, 25/5 Pomodoro Focus Timer, and Auto-Saving Quick Notes (`notes.txt`) — ساعة رقمية، تقويم شهري، مؤقت تركيز 25/5، ومفكرة سريعة بحفظ تلقائي.
 
 ---
 
@@ -77,10 +77,10 @@
 
 ## 🎨 Appearance & Profiles | المظهر والتخصيص
 
-- **5 Glass Themes:** Midnight, Ocean, Amethyst, Ember, Graphite.
-- **Opacity & Scale:** Fine-grained opacity (`55%–100%`) and widget scaling (`85%`, `100%`, `115%`).
-- **Built-in Profiles:** `Work`, `Focus`, `Night`, `Game`.
-- **Smart Modes:** Fullscreen auto-hide for games/videos & Low-Power mode for battery saving.
+- **5 Glass Themes | 5 ثيمات زجاجية:** Midnight, Ocean, Amethyst, Ember, Graphite.
+- **Opacity & Scale | الشفافية والحجم:** Fine-grained opacity (`55%–100%`) and widget scaling (`85%`, `100%`, `115%`) — تحكم دقيق في الشفافية وتكبير/تصغير الويدجتس.
+- **Built-in Profiles | أوضاع مسبقة:** `Work`, `Focus`, `Night`, `Game`.
+- **Smart Modes | أوضاع ذكية:** Fullscreen auto-hide for games/videos & Low-Power mode for battery saving — إخفاء تلقائي أثناء الألعاب ووضع توفير الطاقة.
 
 ---
 
