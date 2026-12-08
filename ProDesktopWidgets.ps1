@@ -4195,10 +4195,10 @@ function Apply-WeatherData($resp) {
         $min = [math]::Round($resp.daily.temperature_2m_min[0])
         $wDesc = Get-WeatherDesc $code
 
-        if ($script:weatherCtl.temp) { $script:weatherCtl.temp.Text = "$tempÂ°" }
+        if ($script:weatherCtl.temp) { $script:weatherCtl.temp.Text = "$temp$([char]0x00B0)" }
         if ($script:weatherCtl.humid) { $script:weatherCtl.humid.Text = "$humid% humidity" }
         if ($script:weatherCtl.desc) { $script:weatherCtl.desc.Text = $wDesc }
-        if ($script:weatherCtl.range) { $script:weatherCtl.range.Text = "$minÂ°â€¦$maxÂ°" }
+        if ($script:weatherCtl.range) { $script:weatherCtl.range.Text = "$min$([char]0x00B0)...$max$([char]0x00B0)" }
     } catch { }
 }
 
@@ -6185,12 +6185,13 @@ $timer.Add_Tick({
 
             # addresses
             if ($hudCtl['LIP']) {
-                $txt = $(if ($state.localIp) { [string]$state.localIp } else { '--' })
+                $txt = $(if ($Preview) { '192.168.•••.•••' } elseif ($state.localIp) { [string]$state.localIp } else { '--' })
                 if ($hudCtl['LIP'].value.Text -ne 'copied') { $hudCtl['LIP'].value.Text = $txt }
             }
             if ($hudCtl['PIP']) {
                 $txt = $(if ($state.publicIp) { [string]$state.publicIp } else { 'getting…' })
-                if ([bool]$script:cfg.hud.maskIp -and $state.publicIp) { $txt = '•••.•••.•••.•••' }
+                if (($Preview -or [bool]$script:cfg.hud.maskIp) -and $state.publicIp) { $txt = '•••.•••.•••.•••' }
+                elseif ($Preview) { $txt = '•••.•••.•••.•••' }
                 if ($hudCtl['PIP'].value.Text -ne 'copied') { $hudCtl['PIP'].value.Text = $txt }
             }
 
@@ -7309,21 +7310,8 @@ if ($Preview) {
     }
     Pump 5
     function Save-Render($visual, [double]$w, [double]$h, [string]$file) {
-        $dv = New-Object System.Windows.Media.DrawingVisual
-        $dc = $dv.RenderOpen()
-        $dc.DrawRectangle((Br '#0B0F18'), $null, (New-Object System.Windows.Rect(0, 0, $w, $h)))
-        $dc.Close()
-        $bg = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$w, [int]$h, 96, 96, ([System.Windows.Media.PixelFormats]::Pbgra32))
-        $bg.Render($dv)
-        $fg = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$w, [int]$h, 96, 96, ([System.Windows.Media.PixelFormats]::Pbgra32))
-        $fg.Render($visual)
-        $dv2 = New-Object System.Windows.Media.DrawingVisual
-        $dc2 = $dv2.RenderOpen()
-        $dc2.DrawImage($bg, (New-Object System.Windows.Rect(0, 0, $w, $h)))
-        $dc2.DrawImage($fg, (New-Object System.Windows.Rect(0, 0, $w, $h)))
-        $dc2.Close()
         $final = New-Object System.Windows.Media.Imaging.RenderTargetBitmap([int]$w, [int]$h, 96, 96, ([System.Windows.Media.PixelFormats]::Pbgra32))
-        $final.Render($dv2)
+        $final.Render($visual)
         $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
         $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($final))
         $fs = [System.IO.File]::Create($file)
