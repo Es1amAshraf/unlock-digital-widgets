@@ -1,8 +1,14 @@
 UNLOCK DIGITAL - Desktop Widgets
 ================================
-الإصدار 1.4.0
+الإصدار 1.5.0
 
 حزمة تثبيت كاملة لويدجتس سطح المكتب:
+  • Folder Portals / Desktop Boxes: صناديق زجاجية لعرض وتنظيم مجلداتك على سطح المكتب
+  • 1-Click Auto-Organizer: ترتيب سطح المكتب تلقائياً في صناديق ذكية (برامج / مجلدات / مستندات)
+  • Quick Search (Alt+Space): بحث فوري عن البرامج والملفات وحاسبة سريعة
+  • Private PIN Lock Box: حماية أي صندوق ملفات برقم سري
+  • Clean Desktop Mode (Alt+H): إخفاء وإظهار كل الويدجتس والصناديق بضغطة واحدة
+  • Layout Backup & Restore: حفظ واسترجاع تخطيط سطح المكتب بالكامل
   • Dynamic Island علوية تفاعلية للإشعارات، تشغيل المقاطع، والتنبيهات
   • macOS-style Dock زجاجي مع Downloads Stack وسلة مهملات تفاعلية
   • Live Audio Visualizer بـ 16 عمود متفاعل مع الموسيقى

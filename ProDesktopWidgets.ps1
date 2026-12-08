@@ -678,6 +678,7 @@ function New-DefaultConfig {
         weather    = [ordered]@{ enabled = $true;  visible = $true; topmost = $false; locked = $false; showPrayer = $true; city = 'Cairo'; country = 'Egypt'; lat = 30.0444; lon = 31.2357; method = 5 }
         appearance = [ordered]@{ theme = 'midnight'; opacity = 1.0; scale = 100; lowPower = $false; fullscreenHide = $true }
         profiles   = (Get-DefaultProfiles)
+        boxes      = @()
     }
 }
 
@@ -715,6 +716,7 @@ function Set-Cfg($obj, [string]$name, $value) {
     else { $obj | Add-Member -NotePropertyName $name -NotePropertyValue $value -Force }
 }
 # old config files may miss newer keys (side, maskIp, x, y...) — fill every known key once
+if ($null -eq (Get-Cfg $cfg 'boxes')) { Set-Cfg $cfg 'boxes' @() }
 $defCfg = New-DefaultConfig
 $cfgChanged = $false
 foreach ($sec in @('hud', 'dock', 'music', 'clock', 'calendar', 'focus', 'notes', 'weather', 'appearance')) {
@@ -1178,6 +1180,42 @@ function New-AppearanceSection {
     }
     [void]$sp.Children.Add($r5)
 
+    # iTop Pro Desktop Tools
+    $l6 = Txt 'Desktop Pro Tools' 11 '#C9D4E6' 'SemiBold'
+    $l6.Margin = Th 0 8 0 4
+    [void]$sp.Children.Add($l6)
+    $r6 = New-Object System.Windows.Controls.WrapPanel
+    $bBox = New-SmallButton '+ Folder Box' 'newbox'
+    $bBox.ToolTip = 'Create a floating glass Folder Portal on your desktop'
+    $bBox.Add_Click({ try { Add-NewDesktopBoxPrompt } catch { Write-WidgetError $_ 'new box' } })
+    [void]$r6.Children.Add($bBox)
+
+    $bOrg = New-SmallButton 'Auto-Organize' 'autoorg'
+    $bOrg.ToolTip = '1-Click Smart Desktop Boxes (Apps, Folders, Docs & Media)'
+    $bOrg.Add_Click({ try { Invoke-AutoOrganizeDesktop } catch { Write-WidgetError $_ 'auto organize' } })
+    [void]$r6.Children.Add($bOrg)
+
+    $bSpot = New-SmallButton 'Quick Search' 'spotlight'
+    $bSpot.ToolTip = 'Open Spotlight Search (Alt + Space)'
+    $bSpot.Add_Click({ try { if ($script:wmg -and $script:wmg.win) { $script:wmg.win.Hide() }; Show-SpotlightSearch } catch { Write-WidgetError $_ 'spotlight' } })
+    [void]$r6.Children.Add($bSpot)
+
+    $bClean = New-SmallButton 'Clean Desktop' 'cleandesk'
+    $bClean.ToolTip = 'Hide/Show all widgets & boxes cleanly (Alt + H)'
+    $bClean.Add_Click({ try { Toggle-CleanDesktopMode } catch { Write-WidgetError $_ 'clean desktop' } })
+    [void]$r6.Children.Add($bClean)
+
+    $bExp = New-SmallButton 'Backup Layout' 'exportlayout'
+    $bExp.ToolTip = 'Save your widgets, boxes & theme layout to a file'
+    $bExp.Add_Click({ try { Export-LayoutBackup } catch { Write-WidgetError $_ 'export layout' } })
+    [void]$r6.Children.Add($bExp)
+
+    $bImp = New-SmallButton 'Restore Layout' 'importlayout'
+    $bImp.ToolTip = 'Restore a saved layout backup file'
+    $bImp.Add_Click({ try { Import-LayoutBackup } catch { Write-WidgetError $_ 'import layout' } })
+    [void]$r6.Children.Add($bImp)
+    [void]$sp.Children.Add($r6)
+
     $note = Txt '' 9.5 '#5F6F86'
     $note.Margin = Th 0 6 0 0
     $note.TextWrapping = 'Wrap'
@@ -1213,6 +1251,9 @@ function Apply-Opacity {
         $opacity = $script:appOpacity
         $scale = $script:appScale / 100.0
         $widgets = @($script:hudWin, $script:musicWin, $script:clockWin, $script:weatherWin, $script:calendarWin, $script:focusWin, $script:notesWin, $script:dockWin)
+        if ($script:boxWindows) {
+            foreach ($bw in $script:boxWindows.Values) { if ($bw) { $widgets += $bw } }
+        }
         foreach ($w in $widgets) {
             if (-not $w) { continue }
             try { $w.Opacity = $opacity } catch { }
@@ -6225,6 +6266,922 @@ $script:fsTimer.Interval = [TimeSpan]::FromSeconds(3)
 $script:fsTimer.Add_Tick({ try { Update-FullscreenHide } catch { } })
 $script:fsTimer.Start()
 
+
+# ---------------- v1.5.0 iTop Pro Features: Folder Portals, Auto-Organizer, Spotlight, Private Box, Clean Mode, Backup ----------------
+$script:boxWindows = @{}
+$script:unlockedBoxes = @{}
+$script:cleanMode = $false
+$script:cleanSaved = @()
+$script:cleanSavedBoxes = @()
+$script:spotWin = $null
+$script:spotCtl = @{}
+
+function Get-StringSha256([string]$text) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+        $hash = $sha.ComputeHash($bytes)
+        return ([System.BitConverter]::ToString($hash) -replace '-', '').ToLower()
+    } finally { $sha.Dispose() }
+}
+
+function Show-InputPrompt([string]$title, [string]$message, [string]$defaultVal = '', [bool]$isPassword = $false) {
+    $pw = New-Object System.Windows.Window
+    $pw.Title = $title
+    $pw.WindowStyle = 'None'
+    $pw.AllowsTransparency = $true
+    $pw.Background = $null
+    $pw.ShowInTaskbar = $false
+    $pw.ResizeMode = 'NoResize'
+    $pw.SizeToContent = 'WidthAndHeight'
+    $pw.WindowStartupLocation = 'CenterScreen'
+    $pw.Topmost = $true
+
+    $root = New-Object System.Windows.Controls.Border
+    $root.CornerRadius = CR 14
+    $root.BorderThickness = Th 1 1 1 1
+    $root.BorderBrush = Br '#30FFFFFF'
+    $root.Background = New-ThemeGlass 0 0 0 1
+    $root.Padding = Th 18 14 18 14
+    $root.Width = 340
+    $sh = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $sh.BlurRadius = 24; $sh.ShadowDepth = 0; $sh.Opacity = 0.65; $sh.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#000000')
+    $root.Effect = $sh
+
+    $sp = New-Object System.Windows.Controls.StackPanel
+    [void]$sp.Children.Add((Txt $title 13.5 '#F1F6FC' 'SemiBold'))
+    $msgTxt = Txt $message 10.5 '#94A3B8'
+    $msgTxt.Margin = Th 0 4 0 10
+    $msgTxt.TextWrapping = 'Wrap'
+    [void]$sp.Children.Add($msgTxt)
+
+    $box = $null
+    if ($isPassword) {
+        $box = New-Object System.Windows.Controls.PasswordBox
+    } else {
+        $box = New-Object System.Windows.Controls.TextBox
+        $box.Text = $defaultVal
+        $box.SelectionStart = $defaultVal.Length
+    }
+    $box.Padding = Th 8 6 8 6
+    $box.FontSize = 12
+    $box.Background = Br '#18FFFFFF'
+    $box.Foreground = Br '#F8FAFC'
+    $box.BorderBrush = Br '#30FFFFFF'
+    $box.BorderThickness = Th 1 1 1 1
+    [void]$sp.Children.Add($box)
+
+    $row = New-Object System.Windows.Controls.StackPanel
+    $row.Orientation = 'Horizontal'
+    $row.HorizontalAlignment = 'Right'
+    $row.Margin = Th 0 12 0 0
+    $btnCancel = New-Object System.Windows.Controls.Button
+    $btnCancel.Content = 'Cancel'
+    $btnCancel.Style = $script:btnStyle
+    $btnCancel.Padding = Th 12 5 12 5
+    $btnCancel.MinWidth = 0
+    $btnOk = New-Object System.Windows.Controls.Button
+    $btnOk.Content = 'OK'
+    $btnOk.Style = $script:btnAccentStyle
+    $btnOk.Padding = Th 14 5 14 5
+    $btnOk.MinWidth = 0
+    $btnOk.Margin = Th 8 0 0 0
+    [void]$row.Children.Add($btnCancel)
+    [void]$row.Children.Add($btnOk)
+    [void]$sp.Children.Add($row)
+    $root.Child = $sp
+    $pw.Content = $root
+
+    $script:promptResult = $null
+    $btnOk.Add_Click({
+        $script:promptResult = if ($isPassword) { [string]$box.Password } else { [string]$box.Text }
+        $pw.DialogResult = $true
+        $pw.Close()
+    }.GetNewClosure())
+    $btnCancel.Add_Click({ $pw.DialogResult = $false; $pw.Close() }.GetNewClosure())
+    $box.Add_KeyDown({
+        param($s, $e)
+        if ($e.Key -eq 'Return') {
+            $script:promptResult = if ($isPassword) { [string]$box.Password } else { [string]$box.Text }
+            $pw.DialogResult = $true
+            $pw.Close()
+        } elseif ($e.Key -eq 'Escape') {
+            $pw.DialogResult = $false
+            $pw.Close()
+        }
+    }.GetNewClosure())
+    $pw.Add_Loaded({ try { $box.Focus() } catch { } }.GetNewClosure())
+    $ok = $pw.ShowDialog()
+    if ($ok) { return $script:promptResult }
+    return $null
+}
+
+function Test-BoxCategoryMatch($item, [string]$cat) {
+    if ([string]::IsNullOrWhiteSpace($cat)) { return $true }
+    $isDir = [bool]$item.PSIsContainer
+    $ext = [string]$item.Extension
+    if ($ext) { $ext = $ext.ToLower() }
+    switch ($cat) {
+        'folders' { return $isDir }
+        'apps'    { return (-not $isDir -and @('.lnk', '.url', '.exe', '.bat', '.cmd') -contains $ext) }
+        'docs'    { return (-not $isDir -and @('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.md', '.csv', '.json', '.xml') -contains $ext) }
+        'media'   { return (-not $isDir -and @('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.mp4', '.mkv', '.avi', '.mov', '.mp3', '.wav', '.flac') -contains $ext) }
+        'docsmedia' { return (-not $isDir -and @('.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.md', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.mkv', '.mp3', '.wav') -contains $ext) }
+    }
+    return $true
+}
+
+function Refresh-DesktopBox([string]$boxId) {
+    $ctx = $script:boxContexts[$boxId]
+    if (-not $ctx) { return }
+    $boxCfg = $ctx.cfg
+    $listPanel = $ctx.listPanel
+    $cntTxt = $ctx.cntTxt
+    $lockOverlay = $ctx.lockOverlay
+    $scrollView = $ctx.scrollView
+    $filterBox = $ctx.filterBox
+
+    $isPriv = [bool](Get-Cfg $boxCfg 'isPrivate')
+    $unlocked = [bool]$script:unlockedBoxes[$boxId]
+    if ($isPriv -and -not $unlocked) {
+        $scrollView.Visibility = 'Collapsed'
+        $filterBox.Visibility = 'Collapsed'
+        $lockOverlay.Visibility = 'Visible'
+        $cntTxt.Text = 'Locked'
+        return
+    }
+    $lockOverlay.Visibility = 'Collapsed'
+    if (-not [bool](Get-Cfg $boxCfg 'collapsed')) {
+        $scrollView.Visibility = 'Visible'
+        $filterBox.Visibility = 'Visible'
+    }
+
+    $listPanel.Children.Clear()
+    $folderPath = [string](Get-Cfg $boxCfg 'path')
+    $cat = [string](Get-Cfg $boxCfg 'category')
+    $q = ''
+    try { $q = ([string]$filterBox.Text).Trim().ToLower() } catch { }
+
+    if ([string]::IsNullOrWhiteSpace($folderPath) -or -not (Test-Path -LiteralPath $folderPath)) {
+        $empty = Txt 'Folder not found' 10.5 '#7C8CA3'
+        $empty.Margin = Th 6 8 6 8
+        [void]$listPanel.Children.Add($empty)
+        $cntTxt.Text = '0'
+        return
+    }
+
+    $items = @()
+    try {
+        $raw = @(Get-ChildItem -LiteralPath $folderPath -ErrorAction SilentlyContinue | Where-Object { -not $_.Name.StartsWith('.') -and $_.Name -ne 'desktop.ini' })
+        foreach ($it in $raw) {
+            if (-not (Test-BoxCategoryMatch $it $cat)) { continue }
+            if ($q -and $it.Name.ToLower().IndexOf($q) -lt 0) { continue }
+            $items += $it
+        }
+        $items = @($items | Sort-Object @{Expression={ -not $_.PSIsContainer }}, Name | Select-Object -First 80)
+    } catch { }
+
+    $cntTxt.Text = [string]$items.Count
+    if ($items.Count -eq 0) {
+        $empty = Txt 'Empty' 10.5 '#7C8CA3'
+        $empty.Margin = Th 6 8 6 8
+        [void]$listPanel.Children.Add($empty)
+        return
+    }
+
+    foreach ($it in $items) {
+        $row = New-Object System.Windows.Controls.Border
+        $row.CornerRadius = CR 8
+        $row.Padding = Th 6 5 6 5
+        $row.Margin = Th 0 0 0 2
+        $row.Background = Br '#00000000'
+        $row.Cursor = [System.Windows.Input.Cursors]::Hand
+        $row.Tag = $it.FullName
+        $row.ToolTip = $it.FullName
+
+        $dp = New-Object System.Windows.Controls.DockPanel
+        $ico = $null
+        try { $ico = Get-FileIcon $it.FullName 16 } catch { }
+        if ($ico) {
+            $im = New-Object System.Windows.Controls.Image
+            $im.Width = 16; $im.Height = 16; $im.Source = $ico
+            $im.Margin = Th 0 0 8 0
+            [System.Windows.Controls.DockPanel]::SetDock($im, 'Left')
+            [void]$dp.Children.Add($im)
+        } else {
+            $sym = if ($it.PSIsContainer) { '📁' } else { '📄' }
+            $icTxt = Txt $sym 12 '#94A3B8'
+            $icTxt.Margin = Th 0 0 8 0
+            [System.Windows.Controls.DockPanel]::SetDock($icTxt, 'Left')
+            [void]$dp.Children.Add($icTxt)
+        }
+        $nm = Txt $it.Name 11 '#E2E8F0'
+        $nm.TextTrimming = 'CharacterEllipsis'
+        $nm.VerticalAlignment = 'Center'
+        [void]$dp.Children.Add($nm)
+        $row.Child = $dp
+
+        $row.Add_MouseEnter({ param($s,$e) $s.Background = Br '#18FFFFFF' })
+        $row.Add_MouseLeave({ param($s,$e) $s.Background = Br '#00000000' })
+        $row.Add_MouseLeftButtonUp({
+            param($s, $e)
+            try {
+                $targetPath = [string]$s.Tag
+                if ($targetPath -and (Test-Path -LiteralPath $targetPath)) {
+                    Start-Process -FilePath $targetPath
+                }
+            } catch { Write-WidgetError $_ 'open box item' }
+        }.GetNewClosure())
+        [void]$listPanel.Children.Add($row)
+    }
+}
+
+$script:boxContexts = @{}
+
+function New-DesktopBoxWindow($boxCfg) {
+    $boxId = [string](Get-Cfg $boxCfg 'id')
+    if (-not $boxId) { return $null }
+    if ($script:boxWindows.ContainsKey($boxId) -and $script:boxWindows[$boxId]) {
+        try { $script:boxWindows[$boxId].Close() } catch { }
+    }
+
+    $bw = New-Object System.Windows.Window
+    $bw.Title = "UD Box - $(Get-Cfg $boxCfg 'title')"
+    $bw.WindowStyle = 'None'
+    $bw.AllowsTransparency = $true
+    $bw.Background = $null
+    $bw.ShowInTaskbar = $false
+    $bw.ResizeMode = 'NoResize'
+    $bw.SizeToContent = 'WidthAndHeight'
+    $bw.WindowStartupLocation = 'Manual'
+    $bw.Topmost = [bool](Get-Cfg $boxCfg 'topmost')
+    $bw.Opacity = $script:appOpacity
+
+    $boxW = [double](Get-Cfg $boxCfg 'width')
+    if ($boxW -lt 220) { $boxW = 280 }
+    $boxH = [double](Get-Cfg $boxCfg 'height')
+    if ($boxH -lt 140) { $boxH = 240 }
+
+    $accentHex = [string](Get-Cfg $boxCfg 'accent')
+    if (-not $accentHex) { $accentHex = $script:theme.accent1 }
+
+    $root = New-Object System.Windows.Controls.Border
+    $root.CornerRadius = CR 15
+    $root.BorderThickness = Th 1 1 1 1
+    $root.BorderBrush = Br '#24FFFFFF'
+    $root.Width = $boxW
+    $root.Background = New-ThemeGlass 0.1 0 0.9 1
+    $sh = New-Object System.Windows.Media.Effects.DropShadowEffect
+    $sh.BlurRadius = 24; $sh.ShadowDepth = 0; $sh.Opacity = 0.58; $sh.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#000000')
+    $root.Effect = $sh
+
+    $outer = New-Object System.Windows.Controls.Grid
+    $r0 = New-Object System.Windows.Controls.RowDefinition; $r0.Height = New-Object System.Windows.GridLength(2.5)
+    $r1 = New-Object System.Windows.Controls.RowDefinition; $r1.Height = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    [void]$outer.RowDefinitions.Add($r0)
+    [void]$outer.RowDefinitions.Add($r1)
+
+    $accentBar = New-Object System.Windows.Controls.Border
+    $accentBar.Height = 2.5
+    $accentBar.CornerRadius = New-Object System.Windows.CornerRadius(14, 14, 0, 0)
+    $accentBar.Background = Br $accentHex
+    [System.Windows.Controls.Grid]::SetRow($accentBar, 0)
+    [void]$outer.Children.Add($accentBar)
+
+    $body = New-Object System.Windows.Controls.StackPanel
+    $body.Margin = Th 12 9 12 10
+    [System.Windows.Controls.Grid]::SetRow($body, 1)
+    [void]$outer.Children.Add($body)
+
+    # Header
+    $hdr = New-Object System.Windows.Controls.DockPanel
+    $hdr.Margin = Th 0 0 0 6
+    $hdr.Background = Br '#01000000'
+    $hdr.Cursor = [System.Windows.Input.Cursors]::SizeAll
+
+    $hdrRight = New-Object System.Windows.Controls.StackPanel
+    $hdrRight.Orientation = 'Horizontal'
+    [System.Windows.Controls.DockPanel]::SetDock($hdrRight, 'Right')
+
+    $btnRef = New-SmallButton '↻' 'refresh'
+    $btnRef.Padding = Th 5 1 5 1; $btnRef.Margin = Th 2 0 0 0
+    $btnRef.ToolTip = 'Refresh folder'
+    $btnRef.Add_Click({ Refresh-DesktopBox $boxId }.GetNewClosure())
+    [void]$hdrRight.Children.Add($btnRef)
+
+    $isCol = [bool](Get-Cfg $boxCfg 'collapsed')
+    $btnCol = New-SmallButton $(if ($isCol) { '▸' } else { '▾' }) 'collapse'
+    $btnCol.Padding = Th 5 1 5 1; $btnCol.Margin = Th 2 0 0 0
+    $btnCol.ToolTip = 'Collapse / Expand'
+    [void]$hdrRight.Children.Add($btnCol)
+
+    $btnCls = New-SmallButton '✕' 'close'
+    $btnCls.Padding = Th 5 1 5 1; $btnCls.Margin = Th 2 0 0 0
+    $btnCls.ToolTip = 'Hide box'
+    $btnCls.Add_Click({
+        Set-Cfg $boxCfg 'visible' $false
+        Save-Config
+        $bw.Hide()
+    }.GetNewClosure())
+    [void]$hdrRight.Children.Add($btnCls)
+    [void]$hdr.Children.Add($hdrRight)
+
+    $hdrLeft = New-Object System.Windows.Controls.StackPanel
+    $hdrLeft.Orientation = 'Horizontal'
+    $hdrLeft.VerticalAlignment = 'Center'
+    $dot = New-Object System.Windows.Shapes.Ellipse
+    $dot.Width = 7; $dot.Height = 7; $dot.Fill = Br $accentHex; $dot.Margin = Th 0 0 7 0; $dot.VerticalAlignment = 'Center'
+    [void]$hdrLeft.Children.Add($dot)
+    $titleTxt = Txt ([string](Get-Cfg $boxCfg 'title')) 11.5 '#F1F6FC' 'SemiBold'
+    $titleTxt.TextTrimming = 'CharacterEllipsis'
+    $titleTxt.MaxWidth = 135
+    [void]$hdrLeft.Children.Add($titleTxt)
+    $cntPill = New-Object System.Windows.Controls.Border
+    $cntPill.CornerRadius = CR 6; $cntPill.Background = Br '#18FFFFFF'; $cntPill.Padding = Th 5 1 5 1; $cntPill.Margin = Th 6 0 0 0
+    $cntTxt = Txt '0' 9 '#94A3B8' 'SemiBold'
+    $cntPill.Child = $cntTxt
+    [void]$hdrLeft.Children.Add($cntPill)
+    [void]$hdr.Children.Add($hdrLeft)
+    [void]$body.Children.Add($hdr)
+
+    # Filter input
+    $filterBox = New-Object System.Windows.Controls.TextBox
+    $filterBox.Padding = Th 7 4 7 4
+    $filterBox.FontSize = 10.5
+    $filterBox.Margin = Th 0 0 0 6
+    $filterBox.Background = Br '#12FFFFFF'
+    $filterBox.Foreground = Br '#E2E8F0'
+    $filterBox.BorderBrush = Br '#1FFFFFFF'
+    $filterBox.BorderThickness = Th 1 1 1 1
+    $filterBox.ToolTip = 'Filter files in this box...'
+    $filterBox.Add_TextChanged({ Refresh-DesktopBox $boxId }.GetNewClosure())
+    [void]$body.Children.Add($filterBox)
+
+    # Scrollable items
+    $sv = New-Object System.Windows.Controls.ScrollViewer
+    $sv.MaxHeight = $boxH
+    $sv.VerticalScrollBarVisibility = 'Auto'
+    $sv.HorizontalScrollBarVisibility = 'Disabled'
+    $listPanel = New-Object System.Windows.Controls.StackPanel
+    $sv.Content = $listPanel
+    [void]$body.Children.Add($sv)
+
+    # Private Lock Overlay
+    $lockOverlay = New-Object System.Windows.Controls.StackPanel
+    $lockOverlay.Margin = Th 4 12 4 12
+    $lockOverlay.HorizontalAlignment = 'Center'
+    $lockOverlay.Visibility = 'Collapsed'
+    $lockIcon = Txt '🔒 Private Box' 13 '#FBBF24' 'SemiBold'
+    $lockIcon.HorizontalAlignment = 'Center'
+    [void]$lockOverlay.Children.Add($lockIcon)
+    $lockSub = Txt 'Enter PIN to view files' 9.5 '#94A3B8'
+    $lockSub.HorizontalAlignment = 'Center'; $lockSub.Margin = Th 0 3 0 8
+    [void]$lockOverlay.Children.Add($lockSub)
+    $pinInput = New-Object System.Windows.Controls.PasswordBox
+    $pinInput.Width = 150; $pinInput.Padding = Th 6 4 6 4; $pinInput.Background = Br '#18FFFFFF'; $pinInput.Foreground = Br '#F8FAFC'
+    [void]$lockOverlay.Children.Add($pinInput)
+    $btnUnlock = New-Object System.Windows.Controls.Button
+    $btnUnlock.Content = 'Unlock'
+    $btnUnlock.Style = $script:btnAccentStyle
+    $btnUnlock.Margin = Th 0 8 0 0; $btnUnlock.Padding = Th 14 4 14 4; $btnUnlock.HorizontalAlignment = 'Center'
+    $btnUnlock.Add_Click({
+        $entered = [string]$pinInput.Password
+        $stored = [string](Get-Cfg $boxCfg 'pinHash')
+        if (-not $stored -or (Get-StringSha256 $entered) -eq $stored) {
+            $script:unlockedBoxes[$boxId] = $true
+            $pinInput.Password = ''
+            Refresh-DesktopBox $boxId
+        } else {
+            $lockSub.Text = 'Wrong PIN! Try again.'
+            $lockSub.Foreground = Br '#F87171'
+        }
+    }.GetNewClosure())
+    [void]$lockOverlay.Children.Add($btnUnlock)
+    [void]$body.Children.Add($lockOverlay)
+
+    if ($isCol) {
+        $sv.Visibility = 'Collapsed'
+        $filterBox.Visibility = 'Collapsed'
+    }
+
+    $btnCol.Add_Click({
+        $cur = [bool](Get-Cfg $boxCfg 'collapsed')
+        $nxt = -not $cur
+        Set-Cfg $boxCfg 'collapsed' $nxt
+        Save-Config
+        if ($nxt) {
+            $sv.Visibility = 'Collapsed'; $filterBox.Visibility = 'Collapsed'; $btnCol.Content = '▸'
+        } else {
+            $sv.Visibility = 'Visible'; $filterBox.Visibility = 'Visible'; $btnCol.Content = '▾'
+            Refresh-DesktopBox $boxId
+        }
+    }.GetNewClosure())
+
+    # Context menu
+    $cm = New-Object System.Windows.Controls.ContextMenu
+    $cm.Background = Br '#12161F'; $cm.Foreground = Br '#E6EEF8'; $cm.BorderBrush = Br '#24FFFFFF'
+    $miOpen = New-Object System.Windows.Controls.MenuItem; $miOpen.Header = 'Open folder in Explorer'
+    $miOpen.Add_Click({ $p = [string](Get-Cfg $boxCfg 'path'); if ($p -and (Test-Path $p)) { Start-Process explorer.exe $p } }.GetNewClosure())
+    [void]$cm.Items.Add($miOpen)
+
+    $miChg = New-Object System.Windows.Controls.MenuItem; $miChg.Header = 'Change folder…'
+    $miChg.Add_Click({
+        $fbd = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fbd.Description = 'Select folder for this Desktop Box'
+        if ($fbd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            Set-Cfg $boxCfg 'path' $fbd.SelectedPath
+            Set-Cfg $boxCfg 'category' ''
+            Save-Config
+            Refresh-DesktopBox $boxId
+        }
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miChg)
+
+    $miRen = New-Object System.Windows.Controls.MenuItem; $miRen.Header = 'Rename box…'
+    $miRen.Add_Click({
+        $nv = Show-InputPrompt 'Rename Desktop Box' 'Enter a new title for this box:' ([string](Get-Cfg $boxCfg 'title'))
+        if ($nv) {
+            Set-Cfg $boxCfg 'title' $nv
+            $titleTxt.Text = $nv
+            Save-Config
+        }
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miRen)
+
+    $miPriv = New-Object System.Windows.Controls.MenuItem; $miPriv.Header = 'Toggle Private PIN Lock…'
+    $miPriv.Add_Click({
+        $curP = [bool](Get-Cfg $boxCfg 'isPrivate')
+        if ($curP) {
+            Set-Cfg $boxCfg 'isPrivate' $false
+            Set-Cfg $boxCfg 'pinHash' ''
+            $script:unlockedBoxes.Remove($boxId)
+            Save-Config
+            Refresh-DesktopBox $boxId
+        } else {
+            $pin = Show-InputPrompt 'Set Private PIN' 'Enter a PIN/password to lock this box:' '' $true
+            if (-not [string]::IsNullOrWhiteSpace($pin)) {
+                Set-Cfg $boxCfg 'isPrivate' $true
+                Set-Cfg $boxCfg 'pinHash' (Get-StringSha256 $pin)
+                $script:unlockedBoxes.Remove($boxId)
+                Save-Config
+                Refresh-DesktopBox $boxId
+            }
+        }
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miPriv)
+
+    $miLockNow = New-Object System.Windows.Controls.MenuItem; $miLockNow.Header = 'Lock Private Box now'
+    $miLockNow.Add_Click({
+        if ([bool](Get-Cfg $boxCfg 'isPrivate')) {
+            $script:unlockedBoxes.Remove($boxId)
+            Refresh-DesktopBox $boxId
+        }
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miLockNow)
+
+    [void]$cm.Items.Add((New-Object System.Windows.Controls.Separator))
+
+    $miTop = New-Object System.Windows.Controls.MenuItem; $miTop.Header = 'Keep on top'; $miTop.IsCheckable = $true; $miTop.IsChecked = [bool](Get-Cfg $boxCfg 'topmost')
+    $miTop.Add_Click({
+        $v = [bool]$miTop.IsChecked
+        Set-Cfg $boxCfg 'topmost' $v
+        $bw.Topmost = $v
+        Save-Config
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miTop)
+
+    $miLockPos = New-Object System.Windows.Controls.MenuItem; $miLockPos.Header = 'Lock position'; $miLockPos.IsCheckable = $true; $miLockPos.IsChecked = [bool](Get-Cfg $boxCfg 'locked')
+    $miLockPos.Add_Click({
+        Set-Cfg $boxCfg 'locked' ([bool]$miLockPos.IsChecked)
+        Save-Config
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miLockPos)
+
+    [void]$cm.Items.Add((New-Object System.Windows.Controls.Separator))
+
+    $miNew = New-Object System.Windows.Controls.MenuItem; $miNew.Header = '+ New Folder Portal Box…'
+    $miNew.Add_Click({ Add-NewDesktopBoxPrompt })
+    [void]$cm.Items.Add($miNew)
+
+    $miDel = New-Object System.Windows.Controls.MenuItem; $miDel.Header = 'Remove this box'
+    $miDel.Add_Click({
+        $list = @($script:cfg.boxes | Where-Object { [string](Get-Cfg $_ 'id') -ne $boxId })
+        Set-Cfg $script:cfg 'boxes' $list
+        Save-Config
+        $script:boxWindows.Remove($boxId)
+        $script:boxContexts.Remove($boxId)
+        $bw.Close()
+    }.GetNewClosure())
+    [void]$cm.Items.Add($miDel)
+    $root.ContextMenu = $cm
+
+    # Dragging
+    $dragSt = @{ on = $false; moved = $false; sx = 0.0; sy = 0.0; wx = 0.0; wy = 0.0; dx = 1.0; dy = 1.0 }
+    $hdr.Add_PreviewMouseLeftButtonDown({
+        param($s, $e)
+        if ($e.OriginalSource -is [System.Windows.Controls.Button] -or $e.OriginalSource -is [System.Windows.Controls.TextBlock] -and ($e.OriginalSource.TemplatedParent -is [System.Windows.Controls.Button])) { return }
+        if ([bool](Get-Cfg $boxCfg 'locked')) { return }
+        $p = [System.Windows.Forms.Cursor]::Position
+        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($bw)
+        $dragSt.on = $true; $dragSt.moved = $false
+        $dragSt.dx = $dpi.DpiScaleX; $dragSt.dy = $dpi.DpiScaleY
+        $dragSt.sx = $p.X / $dragSt.dx; $dragSt.sy = $p.Y / $dragSt.dy
+        $dragSt.wx = $bw.Left; $dragSt.wy = $bw.Top
+        [void]$hdr.CaptureMouse()
+    }.GetNewClosure())
+    $hdr.Add_MouseMove({
+        param($s, $e)
+        if (-not $dragSt.on) { return }
+        $p = [System.Windows.Forms.Cursor]::Position
+        $dx = ($p.X / $dragSt.dx) - $dragSt.sx
+        $dy = ($p.Y / $dragSt.dy) - $dragSt.sy
+        if (-not $dragSt.moved -and ([math]::Abs($dx) + [math]::Abs($dy)) -lt 3) { return }
+        $dragSt.moved = $true
+        $bw.Left = $dragSt.wx + $dx
+        $bw.Top = $dragSt.wy + $dy
+    }.GetNewClosure())
+    $hdr.Add_PreviewMouseLeftButtonUp({
+        param($s, $e)
+        if ($dragSt.on) {
+            $dragSt.on = $false
+            if ([System.Windows.Input.Mouse]::Captured -eq $hdr) { $hdr.ReleaseMouseCapture() }
+            if ($dragSt.moved) {
+                Set-Cfg $boxCfg 'x' ([double]$bw.Left)
+                Set-Cfg $boxCfg 'y' ([double]$bw.Top)
+                Save-Config
+            }
+        }
+    }.GetNewClosure())
+
+    $root.Child = $outer
+    $bw.Content = $root
+
+    $bx = Get-Cfg $boxCfg 'x'; $by = Get-Cfg $boxCfg 'y'
+    if ($null -ne $bx -and $null -ne $by) {
+        $bw.Left = [double]$bx; $bw.Top = [double]$by
+    } else {
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $bw.Left = $wa.Left + 340
+        $bw.Top = $wa.Top + 60
+    }
+
+    $script:boxWindows[$boxId] = $bw
+    $script:boxContexts[$boxId] = @{ cfg = $boxCfg; win = $bw; listPanel = $listPanel; cntTxt = $cntTxt; lockOverlay = $lockOverlay; scrollView = $sv; filterBox = $filterBox }
+    Refresh-DesktopBox $boxId
+
+    if ([bool](Get-Cfg $boxCfg 'visible')) {
+        $bw.Show()
+        try { Set-WidgetWindowStyle $bw } catch { }
+    }
+    return $bw
+}
+
+function Show-AllDesktopBoxes {
+    $boxes = @(Get-Cfg $script:cfg 'boxes')
+    foreach ($b in $boxes) {
+        if ($null -eq $b) { continue }
+        try { [void](New-DesktopBoxWindow $b) } catch { Write-WidgetError $_ 'show box' }
+    }
+}
+
+function Add-NewDesktopBoxPrompt {
+    $fbd = New-Object System.Windows.Forms.FolderBrowserDialog
+    $fbd.Description = 'Choose a folder to mirror as a Desktop Portal Box'
+    if ($fbd.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    $p = $fbd.SelectedPath
+    $leaf = Split-Path -Leaf $p
+    if (-not $leaf) { $leaf = $p }
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $offset = (@(Get-Cfg $script:cfg 'boxes').Count % 4) * 32
+    $nb = [ordered]@{
+        id = ('box_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        title = $leaf
+        path = $p
+        x = [double]($wa.Left + 360 + $offset)
+        y = [double]($wa.Top + 70 + $offset)
+        width = 270.0
+        height = 220.0
+        collapsed = $false
+        locked = $false
+        topmost = $false
+        visible = $true
+        accent = $script:theme.accent1
+        isPrivate = $false
+        pinHash = ''
+        category = ''
+    }
+    $list = @($script:cfg.boxes) + @($nb)
+    Set-Cfg $script:cfg 'boxes' $list
+    Save-Config
+    [void](New-DesktopBoxWindow $nb)
+    try { Show-DynamicIsland -Title 'Folder Portal Created' -Subtitle $leaf -Icon '📂' -durationSec 3 } catch { }
+}
+
+function Invoke-AutoOrganizeDesktop {
+    $desk = [Environment]::GetFolderPath('Desktop')
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $baseX = [math]::Max($wa.Left + 340, $wa.Right - 880)
+    $baseY = $wa.Top + 40
+
+    $presets = @(
+        @{ id = 'auto_apps'; title = 'Apps & Shortcuts'; cat = 'apps'; accent = '#38BDF8'; x = $baseX; y = $baseY },
+        @{ id = 'auto_folders'; title = 'Desktop Folders'; cat = 'folders'; accent = '#8B5CF6'; x = $baseX + 285; y = $baseY },
+        @{ id = 'auto_docs'; title = 'Docs & Media'; cat = 'docsmedia'; accent = '#34D399'; x = $baseX; y = $baseY + 280 }
+    )
+    $existing = @($script:cfg.boxes | Where-Object { [string](Get-Cfg $_ 'id') -notmatch '^auto_' })
+    foreach ($pr in $presets) {
+        $nb = [ordered]@{
+            id = $pr.id; title = $pr.title; path = $desk
+            x = [double]$pr.x; y = [double]$pr.y; width = 265.0; height = 210.0
+            collapsed = $false; locked = $false; topmost = $false; visible = $true
+            accent = $pr.accent; isPrivate = $false; pinHash = ''; category = $pr.cat
+        }
+        $existing += $nb
+    }
+    Set-Cfg $script:cfg 'boxes' $existing
+    Save-Config
+    Show-AllDesktopBoxes
+    try { Show-DynamicIsland -Title 'Desktop Auto-Organized' -Subtitle '3 Smart Portal Boxes Ready' -Icon '✨' -durationSec 4 } catch { }
+}
+
+function Toggle-CleanDesktopMode {
+    try {
+        if (-not $script:cleanMode) {
+            $script:cleanMode = $true
+            $script:cleanSaved = @()
+            $script:cleanSavedBoxes = @()
+            foreach ($k in $script:widgetKeys) {
+                $w = Get-WidgetWindow $k
+                if ($w -and $w.IsVisible) { $script:cleanSaved += $k; $w.Hide() }
+            }
+            foreach ($bid in @($script:boxWindows.Keys)) {
+                $bw = $script:boxWindows[$bid]
+                if ($bw -and $bw.IsVisible) { $script:cleanSavedBoxes += $bid; $bw.Hide() }
+            }
+            Show-DynamicIsland -Title 'Clean Desktop ON' -Subtitle 'Press Alt+H to restore widgets' -Icon '🧹' -durationSec 3
+        } else {
+            $script:cleanMode = $false
+            foreach ($k in $script:cleanSaved) {
+                $w = Get-WidgetWindow $k
+                if ($w) { $w.Show() }
+            }
+            foreach ($bid in $script:cleanSavedBoxes) {
+                $bw = $script:boxWindows[$bid]
+                if ($bw) { $bw.Show() }
+            }
+            $script:cleanSaved = @()
+            $script:cleanSavedBoxes = @()
+            Show-DynamicIsland -Title 'Widgets Restored' -Subtitle 'Workspace back to normal' -Icon '✨' -durationSec 3
+        }
+    } catch { Write-WidgetError $_ 'clean desktop' }
+}
+
+function Export-LayoutBackup {
+    try {
+        $sfd = New-Object System.Windows.Forms.SaveFileDialog
+        $sfd.Filter = 'Layout Backup (*.json)|*.json'
+        $sfd.FileName = "UNLOCK-DIGITAL-Layout-$((Get-Date).ToString('yyyy-MM-dd')).json"
+        if ($sfd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            ($script:cfg | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $sfd.FileName -Encoding UTF8
+            Show-DynamicIsland -Title 'Layout Saved' -Subtitle (Split-Path -Leaf $sfd.FileName) -Icon '💾' -durationSec 3
+        }
+    } catch { Write-WidgetError $_ 'export layout' }
+}
+
+function Import-LayoutBackup {
+    try {
+        $ofd = New-Object System.Windows.Forms.OpenFileDialog
+        $ofd.Filter = 'Layout Backup (*.json)|*.json'
+        if ($ofd.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $raw = Get-Content -LiteralPath $ofd.FileName -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not $raw -or -not $raw.dock -or -not $raw.hud) {
+                [System.Windows.MessageBox]::Show('Invalid layout backup file.', 'UNLOCK DIGITAL', 'OK', 'Warning') | Out-Null
+                return
+            }
+            Copy-Item -LiteralPath $script:cfgJson.Path -Destination ($script:cfgJson.Path + '.bak') -Force -ErrorAction SilentlyContinue
+            ($raw | ConvertTo-Json -Depth 8) | Set-Content -LiteralPath $script:cfgJson.Path -Encoding UTF8
+            Show-DynamicIsland -Title 'Layout Restored' -Subtitle 'Restarting widgets...' -Icon '🔄' -durationSec 2
+            $script:exiting = $true
+            $exe = (Get-Process -Id $PID).Path
+            Start-Process $exe -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"") -WindowStyle Hidden
+            if ($script:tray) { $script:tray.Visible = $false }
+            [System.Windows.Application]::Current.Dispatcher.InvokeShutdown()
+        }
+    } catch { Write-WidgetError $_ 'import layout' }
+}
+
+function Show-SpotlightSearch {
+    try {
+        if ($script:spotWin -and $script:spotWin.IsVisible) {
+            $script:spotWin.Hide()
+            return
+        }
+        if (-not $script:spotWin) {
+            $sw = New-Object System.Windows.Window
+            $sw.Title = 'UD Quick Search'
+            $sw.WindowStyle = 'None'
+            $sw.AllowsTransparency = $true
+            $sw.Background = $null
+            $sw.ShowInTaskbar = $false
+            $sw.ResizeMode = 'NoResize'
+            $sw.SizeToContent = 'WidthAndHeight'
+            $sw.WindowStartupLocation = 'Manual'
+            $sw.Topmost = $true
+
+            $wa = [System.Windows.SystemParameters]::WorkArea
+            $sw.Width = 540
+            $sw.Left = $wa.Left + (($wa.Width - 540) / 2)
+            $sw.Top = $wa.Top + 90
+
+            $root = New-Object System.Windows.Controls.Border
+            $root.CornerRadius = CR 18
+            $root.BorderThickness = Th 1 1 1 1
+            $root.BorderBrush = Br '#32FFFFFF'
+            $root.Width = 540
+            $root.Background = New-ThemeGlass 0 0 0 1
+            $root.Padding = Th 16 12 16 12
+            $sh = New-Object System.Windows.Media.Effects.DropShadowEffect
+            $sh.BlurRadius = 32; $sh.ShadowDepth = 0; $sh.Opacity = 0.72; $sh.Color = [System.Windows.Media.ColorConverter]::ConvertFromString('#000000')
+            $root.Effect = $sh
+
+            $sp = New-Object System.Windows.Controls.StackPanel
+            $inpRow = New-Object System.Windows.Controls.DockPanel
+            $ico = Txt '🔍' 15 '#38BDF8'
+            $ico.Margin = Th 2 0 10 0; $ico.VerticalAlignment = 'Center'
+            [System.Windows.Controls.DockPanel]::SetDock($ico, 'Left')
+            [void]$inpRow.Children.Add($ico)
+
+            $hint = Txt 'ESC' 9 '#64748B' 'SemiBold'
+            $hint.VerticalAlignment = 'Center'; $hint.Margin = Th 8 0 2 0
+            [System.Windows.Controls.DockPanel]::SetDock($hint, 'Right')
+            [void]$inpRow.Children.Add($hint)
+
+            $tb = New-Object System.Windows.Controls.TextBox
+            $tb.FontSize = 14.5
+            $tb.Background = Br '#00000000'
+            $tb.Foreground = Br '#F8FAFC'
+            $tb.BorderThickness = Th 0 0 0 0
+            $tb.CaretBrush = Br '#38BDF8'
+            $tb.VerticalAlignment = 'Center'
+            [void]$inpRow.Children.Add($tb)
+            [void]$sp.Children.Add($inpRow)
+
+            $sep = New-Object System.Windows.Controls.Border
+            $sep.Height = 1; $sep.Background = Br '#18FFFFFF'; $sep.Margin = Th 0 8 0 6
+            [void]$sp.Children.Add($sep)
+
+            $lb = New-Object System.Windows.Controls.ListBox
+            $lb.MaxHeight = 310
+            $lb.Background = Br '#00000000'
+            $lb.BorderThickness = Th 0 0 0 0
+            $lb.Foreground = Br '#E2E8F0'
+            $lb.FontSize = 12
+            [void]$sp.Children.Add($lb)
+
+            $root.Child = $sp
+            $sw.Content = $root
+
+            $script:spotCtl = @{ win = $sw; tb = $tb; lb = $lb; items = @() }
+            $script:spotWin = $sw
+
+            $runSelected = {
+                $idx = $lb.SelectedIndex
+                if ($idx -lt 0 -and $script:spotCtl.items.Count -gt 0) { $idx = 0 }
+                if ($idx -ge 0 -and $idx -lt $script:spotCtl.items.Count) {
+                    $sel = $script:spotCtl.items[$idx]
+                    $sw.Hide()
+                    try { & $sel.Action } catch { Write-WidgetError $_ 'spotlight run' }
+                }
+            }
+
+            $refreshResults = {
+                $q = ([string]$tb.Text).Trim()
+                $ql = $q.ToLower()
+                $lb.Items.Clear()
+                $resList = @()
+
+                # 1) Quick Calculator (= or math chars)
+                if ($q -match '^[\s=\d\+\-\*\/\(\)\.]+$' -and $q -match '[\+\-\*\/]') {
+                    try {
+                        $expr = ($q -replace '^=', '').Trim()
+                        $dt = New-Object System.Data.DataTable
+                        $val = $dt.Compute($expr, '')
+                        if ($null -ne $val) {
+                            $vStr = [string]$val
+                            $resList += [pscustomobject]@{
+                                Label = "🧮  = $vStr   (Enter to copy)"
+                                Action = { [System.Windows.Clipboard]::SetText($vStr); Show-DynamicIsland -Title 'Copied Result' -Subtitle $vStr -Icon '🧮' -durationSec 3 }.GetNewClosure()
+                            }
+                        }
+                    } catch { }
+                }
+
+                # 2) Quick System Actions
+                $cmds = @(
+                    @{ k = 'clean desktop hide widgets'; l = '🧹  Toggle Clean Desktop Mode (Alt+H)'; a = { Toggle-CleanDesktopMode } },
+                    @{ k = 'new folder box portal'; l = '📂  Create New Folder Portal Box…'; a = { Add-NewDesktopBoxPrompt } },
+                    @{ k = 'auto organize desktop'; l = '✨  Auto-Organize Desktop (Smart Boxes)'; a = { Invoke-AutoOrganizeDesktop } },
+                    @{ k = 'widgets manager settings'; l = '⚙️  Open Widgets Manager…'; a = { Show-WidgetManager } },
+                    @{ k = 'dock apps manager'; l = '🚀  Manage Dock Apps…'; a = { Show-AppsManager } },
+                    @{ k = 'backup layout export'; l = '💾  Backup Layout…'; a = { Export-LayoutBackup } },
+                    @{ k = 'restore layout import'; l = '🔄  Restore Layout…'; a = { Import-LayoutBackup } },
+                    @{ k = 'empty recycle bin trash'; l = '🗑️  Empty Recycle Bin'; a = { [UDWin]::SHEmptyRecycleBin([IntPtr]::Zero, $null, 1); Build-DockTiles } }
+                )
+                foreach ($c in $cmds) {
+                    if (-not $ql -or $c.k -like "*$ql*" -or $c.l.ToLower() -like "*$ql*") {
+                        $resList += [pscustomobject]@{ Label = $c.l; Action = $c.a }
+                    }
+                }
+
+                # 3) Dock & Start Menu Apps
+                if ($ql.Length -ge 1) {
+                    foreach ($a in @($script:cfg.dock.apps)) {
+                        if ($a.name -and $a.name.ToLower() -like "*$ql*") {
+                            $appRef = $a
+                            $resList += [pscustomobject]@{ Label = "🚀  $($a.name)  (Dock)"; Action = { Launch-App $appRef }.GetNewClosure() }
+                        }
+                    }
+                    $smApps = @()
+                    try { $smApps = Get-StartMenuApps } catch { }
+                    foreach ($sa in $smApps) {
+                        if ($sa.name -and $sa.name.ToLower() -like "*$ql*") {
+                            $pRef = $sa.path
+                            $resList += [pscustomobject]@{ Label = "💠  $($sa.name)"; Action = { Start-Process -FilePath $pRef }.GetNewClosure() }
+                            if ($resList.Count -ge 14) { break }
+                        }
+                    }
+                    # 4) Desktop & Documents files
+                    foreach ($rootDir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads'))) {
+                        if ($resList.Count -ge 18) { break }
+                        if (-not (Test-Path -LiteralPath $rootDir)) { continue }
+                        foreach ($f in (Get-ChildItem -LiteralPath $rootDir -ErrorAction SilentlyContinue | Where-Object { $_.Name.ToLower() -like "*$ql*" } | Select-Object -First 4)) {
+                            $fPath = $f.FullName
+                            $ic = if ($f.PSIsContainer) { '📁' } else { '📄' }
+                            $resList += [pscustomobject]@{ Label = "$ic  $($f.Name)"; Action = { Start-Process -FilePath $fPath }.GetNewClosure() }
+                        }
+                    }
+                }
+
+                $script:spotCtl.items = @($resList | Select-Object -First 15)
+                foreach ($it in $script:spotCtl.items) {
+                    $li = New-Object System.Windows.Controls.ListBoxItem
+                    $li.Content = $it.Label
+                    $li.Padding = Th 8 6 8 6
+                    [void]$lb.Items.Add($li)
+                }
+                if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = 0 }
+            }
+
+            $tb.Add_TextChanged($refreshResults)
+            $tb.Add_PreviewKeyDown({
+                param($s, $e)
+                if ($e.Key -eq 'Escape') { $sw.Hide(); $e.Handled = $true }
+                elseif ($e.Key -eq 'Return') { & $runSelected; $e.Handled = $true }
+                elseif ($e.Key -eq 'Down') { if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = [math]::Min($lb.Items.Count - 1, $lb.SelectedIndex + 1) }; $e.Handled = $true }
+                elseif ($e.Key -eq 'Up') { if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = [math]::Max(0, $lb.SelectedIndex - 1) }; $e.Handled = $true }
+            })
+            $lb.Add_MouseDoubleClick({ & $runSelected })
+            $sw.Add_Deactivated({ try { $sw.Hide() } catch { } })
+        }
+        $script:spotCtl.tb.Text = ''
+        $script:spotWin.Show()
+        $script:spotWin.Activate()
+        $script:spotCtl.tb.Focus()
+    } catch { Write-WidgetError $_ 'spotlight search' }
+}
+
+# Global Hotkeys: Alt+Space (Spotlight Search) & Alt+H (Clean Desktop Mode)
+$script:hkWasSpot = $false
+$script:hkWasClean = $false
+$script:hotkeyTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:hotkeyTimer.Interval = [TimeSpan]::FromMilliseconds(85)
+$script:hotkeyTimer.Add_Tick({
+    try {
+        $alt = (([UDWin]::GetAsyncKeyState(0x12) -band 0x8000) -ne 0)
+        $ctrl = (([UDWin]::GetAsyncKeyState(0x11) -band 0x8000) -ne 0)
+        if ($alt -and -not $ctrl) {
+            $spc = (([UDWin]::GetAsyncKeyState(0x20) -band 0x8000) -ne 0)
+            $hkey = (([UDWin]::GetAsyncKeyState(0x48) -band 0x8000) -ne 0)
+            if ($spc -and -not $script:hkWasSpot) {
+                $script:hkWasSpot = $true
+                Show-SpotlightSearch
+            } elseif (-not $spc) { $script:hkWasSpot = $false }
+
+            if ($hkey -and -not $script:hkWasClean) {
+                $script:hkWasClean = $true
+                Toggle-CleanDesktopMode
+            } elseif (-not $hkey) { $script:hkWasClean = $false }
+        } else {
+            $script:hkWasSpot = $false
+            $script:hkWasClean = $false
+        }
+    } catch { }
+})
+if (-not $Preview) {
+    Show-AllDesktopBoxes
+    $script:hotkeyTimer.Start()
+}
+
 # ---------------- tray icon ----------------
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $trayIcon = $null
@@ -6292,6 +7249,14 @@ function Add-TrayItem([string]$text, [scriptblock]$action, [bool]$checkable = $f
 })
 [void](Add-TrayItem 'Open Anghami (web)' { Start-Process 'https://www.anghami.com' })
 [void](Add-TrayItem 'Open Spotify (web)' { Start-Process 'https://open.spotify.com' })
+[void]$trayMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+[void](Add-TrayItem 'Quick Search (Alt+Space)' { try { Show-SpotlightSearch } catch { Write-WidgetError $_ 'tray spotlight' } })
+[void](Add-TrayItem '+ New Folder Portal Box…' { try { Add-NewDesktopBoxPrompt } catch { Write-WidgetError $_ 'tray new box' } })
+[void](Add-TrayItem 'Auto-Organize Desktop' { try { Invoke-AutoOrganizeDesktop } catch { Write-WidgetError $_ 'tray auto organize' } })
+[void](Add-TrayItem 'Clean Desktop Mode (Alt+H)' { try { Toggle-CleanDesktopMode } catch { Write-WidgetError $_ 'tray clean mode' } })
+[void](Add-TrayItem 'Backup Layout…' { try { Export-LayoutBackup } catch { Write-WidgetError $_ 'tray backup' } })
+[void](Add-TrayItem 'Restore Layout…' { try { Import-LayoutBackup } catch { Write-WidgetError $_ 'tray restore' } })
+[void]$trayMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 [void](Add-TrayItem 'Manage widgets…' { try { Show-WidgetManager } catch { Write-WidgetError $_ 'tray manage widgets' } })
 [void](Add-TrayItem 'Manage dock apps…' { try { Show-AppsManager } catch { Write-WidgetError $_ 'tray manage apps' } })
 [void](Add-TrayItem 'Reset widget positions' { Reset-WidgetPositions })

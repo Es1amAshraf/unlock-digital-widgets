@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot          # System-Setup
 $pkg = $PSScriptRoot
 $dist = Join-Path $root 'dist'
-$name = 'UNLOCK-DIGITAL-Widgets-v1.4.0'
+$name = 'UNLOCK-DIGITAL-Widgets-v1.5.0'
 $stage = Join-Path $dist $name
 
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }

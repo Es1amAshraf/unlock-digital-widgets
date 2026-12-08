@@ -2,7 +2,7 @@
 
 <div align="center">
 
-<a href="https://github.com/Es1amAshraf/unlock-digital-widgets/releases/latest"><img src="assets/badges/version.svg" alt="Version 1.4.0"></a>
+<a href="https://github.com/Es1amAshraf/unlock-digital-widgets/releases/latest"><img src="assets/badges/version.svg" alt="Version 1.5.0"></a>
 <a href="https://learn.microsoft.com/en-us/powershell/"><img src="assets/badges/powershell.svg" alt="PowerShell 5.1+"></a>
 <a href="https://www.microsoft.com/windows"><img src="assets/badges/platform.svg" alt="Windows 10 | 11"></a>
 <a href="LICENSE"><img src="assets/badges/license.svg" alt="License MIT"></a>
@@ -27,7 +27,19 @@ A modern, lightweight, glassmorphic desktop customization & widgets suite built 
 
 تتضمن الحزمة ويدجتس احترافية متكاملة مصممة بنمط زجاجي (Fluent Glass):
 
-1. **الجزيرة التفاعلية (Dynamic Island / Media Pill):**
+1. **صناديق سطح المكتب وبوابات المجلدات (Folder Portals & Smart Auto-Organizer) 🆕:**
+   - إنشاء صناديق زجاجية عائمة على سطح المكتب لعرض وفتح محتوى أي مجلد فوراً مع شريط بحث داخلي وخاصية الطي (Collapse).
+   - **الترتيب التلقائي بضغطة واحدة (1-Click Auto-Organizer):** فرز ملفات سطح المكتب تلقائياً في صناديق ذكية (البرامج والاختصارات، المجلدات، المستندات والوسائط).
+   - **صندوق خاص محمي برقم سري (Private PIN Lock Box):** إمكانية قفل أي صندوق بكلمة مرور مشفرة (SHA-256) لحماية ملفاتك الحساسة.
+
+2. **البحث السريع (Quick Search Spotlight — `Alt + Space`) 🆕:**
+   - شريط بحث عائم فوري للوصول إلى التطبيقات، الملفات، أوامر النظام، وحاسبة رياضية مدمجة.
+
+3. **وضع سطح المكتب النظيف والنسخ الاحتياطي (Clean Desktop & Layout Backup) 🆕:**
+   - **Clean Desktop (`Alt + H`):** إخفاء وإظهار جميع الويدجتس والصناديق بنقرة واحدة.
+   - **Layout Backup & Restore:** حفظ واسترجاع تخطيط الويدجتس والصناديق والثيمات في ملف JSON.
+
+4. **الجزيرة التفاعلية (Dynamic Island / Media Pill):**
    - كبسولة علوية انسيابية عائمة أعلى منتصف الشاشة (مستوحاة من iOS و ModernFlyouts).
    - إشعارات تفاعلية لمستوى الصوت، تبديل المقاطع الموسيقية، حالة شحن البطارية وفتح التطبيقات.
    - موجات صوتية نابضة بالذكاء الحركي مع تلاشي ناعم وتلقائي بعد 4 ثوانٍ.
@@ -106,7 +118,7 @@ unlock-digital-widgets/
 ## 🚀 التثبيت السريع (Quick Installation)
 
 1. حمّل أحدث حزمة تثبيت من [GitHub Releases](../../releases).
-2. فك ضغط الملف المضغوط `UNLOCK-DIGITAL-Widgets-v1.4.0.zip`.
+2. فك ضغط الملف المضغوط `UNLOCK-DIGITAL-Widgets-v1.5.0.zip`.
 3. اضغط مرتين على `Install.cmd`.
 4. حدد خياراتك المفضلة واضغط **Install**.
 5. ستعمل الويدجتس فوراً وستجد اختصارات التحكم في قائمة Start Menu تحت مجلد `UNLOCK DIGITAL`.
