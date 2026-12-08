@@ -6971,6 +6971,109 @@ function Import-LayoutBackup {
     } catch { Write-WidgetError $_ 'import layout' }
 }
 
+$script:spotStartMenuCache = $null
+function Update-SpotlightResults {
+    try {
+        if (-not $script:spotCtl) { return }
+        $tb = $script:spotCtl.tb
+        $lb = $script:spotCtl.lb
+        $q = ([string]$tb.Text).Trim()
+        $ql = $q.ToLower()
+        $lb.Items.Clear()
+        $resList = New-Object System.Collections.ArrayList
+
+        # 1) Quick Calculator (= or math chars)
+        if ($q -match '^[\s=\d\+\-\*\/\(\)\.]+$' -and $q -match '[\+\-\*\/]') {
+            try {
+                $expr = ($q -replace '^=', '').Trim()
+                $dt = New-Object System.Data.DataTable
+                $val = $dt.Compute($expr, '')
+                if ($null -ne $val) {
+                    $vStr = [string]$val
+                    [void]$resList.Add([pscustomobject]@{
+                        Label = "🧮  = $vStr   (Enter to copy)"
+                        Action = { [System.Windows.Clipboard]::SetText($vStr); Show-DynamicIsland -Title 'Copied Result' -Subtitle $vStr -Icon '🧮' -durationSec 3 }.GetNewClosure()
+                    })
+                }
+            } catch { }
+        }
+
+        # 2) Quick System Actions
+        $cmds = @(
+            @{ k = 'clean desktop hide widgets'; l = '🧹  Toggle Clean Desktop Mode (Alt+H)'; a = { Toggle-CleanDesktopMode } },
+            @{ k = 'new folder box portal'; l = '📂  Create New Folder Portal Box…'; a = { Add-NewDesktopBoxPrompt } },
+            @{ k = 'auto organize desktop'; l = '✨  Auto-Organize Desktop (Smart Boxes)'; a = { Invoke-AutoOrganizeDesktop } },
+            @{ k = 'widgets manager settings'; l = '⚙️  Open Widgets Manager…'; a = { Show-WidgetManager } },
+            @{ k = 'dock apps manager'; l = '🚀  Manage Dock Apps…'; a = { Show-AppsManager } },
+            @{ k = 'backup layout export'; l = '💾  Backup Layout…'; a = { Export-LayoutBackup } },
+            @{ k = 'restore layout import'; l = '🔄  Restore Layout…'; a = { Import-LayoutBackup } },
+            @{ k = 'empty recycle bin trash'; l = '🗑️  Empty Recycle Bin'; a = { [UDWin]::SHEmptyRecycleBin([IntPtr]::Zero, $null, 1); Build-DockTiles } }
+        )
+        foreach ($c in $cmds) {
+            if (-not $ql -or $c.k -like "*$ql*" -or $c.l.ToLower() -like "*$ql*") {
+                [void]$resList.Add([pscustomobject]@{ Label = $c.l; Action = $c.a })
+            }
+        }
+
+        # 3) Dock & Start Menu Apps + Desktop/Documents/Downloads
+        if ($ql.Length -ge 1) {
+            foreach ($a in @($script:cfg.dock.apps)) {
+                if ($a.name -and $a.name.ToLower().IndexOf($ql) -ge 0) {
+                    $appRef = $a
+                    [void]$resList.Add([pscustomobject]@{ Label = "🚀  $($a.name)  (Dock)"; Action = { Launch-App $appRef }.GetNewClosure() })
+                }
+            }
+            if ($null -eq $script:spotStartMenuCache) {
+                try { $script:spotStartMenuCache = @(Get-StartMenuApps) } catch { $script:spotStartMenuCache = @() }
+            }
+            foreach ($sa in $script:spotStartMenuCache) {
+                if ($sa.name -and $sa.name.ToLower().IndexOf($ql) -ge 0) {
+                    $pRef = $sa.path
+                    [void]$resList.Add([pscustomobject]@{ Label = "💠  $($sa.name)"; Action = { Start-Process -FilePath $pRef }.GetNewClosure() })
+                    if ($resList.Count -ge 14) { break }
+                }
+            }
+            foreach ($rootDir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads'))) {
+                if ($resList.Count -ge 18) { break }
+                if (-not (Test-Path -LiteralPath $rootDir)) { continue }
+                foreach ($f in (Get-ChildItem -LiteralPath $rootDir -ErrorAction SilentlyContinue | Where-Object { $_.Name.ToLower().IndexOf($ql) -ge 0 } | Select-Object -First 4)) {
+                    $fPath = $f.FullName
+                    $ic = if ($f.PSIsContainer) { '📁' } else { '📄' }
+                    [void]$resList.Add([pscustomobject]@{ Label = "$ic  $($f.Name)"; Action = { Start-Process -FilePath $fPath }.GetNewClosure() })
+                }
+            }
+        }
+
+        if ($resList.Count -eq 0 -and $ql.Length -ge 1) {
+            [void]$resList.Add([pscustomobject]@{ Label = "No matches for '$q'"; Action = { } })
+        }
+
+        $script:spotCtl.items = @($resList | Select-Object -First 15)
+        foreach ($it in $script:spotCtl.items) {
+            $li = New-Object System.Windows.Controls.ListBoxItem
+            $li.Content = $it.Label
+            $li.Padding = Th 8 6 8 6
+            $li.Foreground = Br '#E2E8F0'
+            [void]$lb.Items.Add($li)
+        }
+        if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = 0 }
+    } catch { Write-WidgetError $_ 'spotlight refresh' }
+}
+
+function Invoke-SpotlightRun {
+    try {
+        if (-not $script:spotCtl) { return }
+        $lb = $script:spotCtl.lb
+        $idx = $lb.SelectedIndex
+        if ($idx -lt 0 -and $script:spotCtl.items.Count -gt 0) { $idx = 0 }
+        if ($idx -ge 0 -and $idx -lt $script:spotCtl.items.Count) {
+            $sel = $script:spotCtl.items[$idx]
+            if ($script:spotWin) { $script:spotWin.Hide() }
+            if ($sel.Action) { & $sel.Action }
+        }
+    } catch { Write-WidgetError $_ 'spotlight run' }
+}
+
 function Show-SpotlightSearch {
     try {
         if ($script:spotWin -and $script:spotWin.IsVisible) {
@@ -7012,10 +7115,13 @@ function Show-SpotlightSearch {
             [System.Windows.Controls.DockPanel]::SetDock($ico, 'Left')
             [void]$inpRow.Children.Add($ico)
 
-            $hint = Txt 'ESC' 9 '#64748B' 'SemiBold'
-            $hint.VerticalAlignment = 'Center'; $hint.Margin = Th 8 0 2 0
-            [System.Windows.Controls.DockPanel]::SetDock($hint, 'Right')
-            [void]$inpRow.Children.Add($hint)
+            $btnCloseSpot = New-SmallButton '✕' 'closespot'
+            $btnCloseSpot.Padding = Th 6 2 6 2
+            $btnCloseSpot.Margin = Th 8 0 0 0
+            $btnCloseSpot.ToolTip = 'Close (Esc)'
+            $btnCloseSpot.Add_Click({ if ($script:spotWin) { $script:spotWin.Hide() } })
+            [System.Windows.Controls.DockPanel]::SetDock($btnCloseSpot, 'Right')
+            [void]$inpRow.Children.Add($btnCloseSpot)
 
             $tb = New-Object System.Windows.Controls.TextBox
             $tb.FontSize = 14.5
@@ -7045,109 +7151,38 @@ function Show-SpotlightSearch {
             $script:spotCtl = @{ win = $sw; tb = $tb; lb = $lb; items = @() }
             $script:spotWin = $sw
 
-            $runSelected = {
-                $idx = $lb.SelectedIndex
-                if ($idx -lt 0 -and $script:spotCtl.items.Count -gt 0) { $idx = 0 }
-                if ($idx -ge 0 -and $idx -lt $script:spotCtl.items.Count) {
-                    $sel = $script:spotCtl.items[$idx]
-                    $sw.Hide()
-                    try { & $sel.Action } catch { Write-WidgetError $_ 'spotlight run' }
-                }
-            }
-
-            $refreshResults = {
-                $q = ([string]$tb.Text).Trim()
-                $ql = $q.ToLower()
-                $lb.Items.Clear()
-                $resList = @()
-
-                # 1) Quick Calculator (= or math chars)
-                if ($q -match '^[\s=\d\+\-\*\/\(\)\.]+$' -and $q -match '[\+\-\*\/]') {
-                    try {
-                        $expr = ($q -replace '^=', '').Trim()
-                        $dt = New-Object System.Data.DataTable
-                        $val = $dt.Compute($expr, '')
-                        if ($null -ne $val) {
-                            $vStr = [string]$val
-                            $resList += [pscustomobject]@{
-                                Label = "🧮  = $vStr   (Enter to copy)"
-                                Action = { [System.Windows.Clipboard]::SetText($vStr); Show-DynamicIsland -Title 'Copied Result' -Subtitle $vStr -Icon '🧮' -durationSec 3 }.GetNewClosure()
-                            }
-                        }
-                    } catch { }
-                }
-
-                # 2) Quick System Actions
-                $cmds = @(
-                    @{ k = 'clean desktop hide widgets'; l = '🧹  Toggle Clean Desktop Mode (Alt+H)'; a = { Toggle-CleanDesktopMode } },
-                    @{ k = 'new folder box portal'; l = '📂  Create New Folder Portal Box…'; a = { Add-NewDesktopBoxPrompt } },
-                    @{ k = 'auto organize desktop'; l = '✨  Auto-Organize Desktop (Smart Boxes)'; a = { Invoke-AutoOrganizeDesktop } },
-                    @{ k = 'widgets manager settings'; l = '⚙️  Open Widgets Manager…'; a = { Show-WidgetManager } },
-                    @{ k = 'dock apps manager'; l = '🚀  Manage Dock Apps…'; a = { Show-AppsManager } },
-                    @{ k = 'backup layout export'; l = '💾  Backup Layout…'; a = { Export-LayoutBackup } },
-                    @{ k = 'restore layout import'; l = '🔄  Restore Layout…'; a = { Import-LayoutBackup } },
-                    @{ k = 'empty recycle bin trash'; l = '🗑️  Empty Recycle Bin'; a = { [UDWin]::SHEmptyRecycleBin([IntPtr]::Zero, $null, 1); Build-DockTiles } }
-                )
-                foreach ($c in $cmds) {
-                    if (-not $ql -or $c.k -like "*$ql*" -or $c.l.ToLower() -like "*$ql*") {
-                        $resList += [pscustomobject]@{ Label = $c.l; Action = $c.a }
-                    }
-                }
-
-                # 3) Dock & Start Menu Apps
-                if ($ql.Length -ge 1) {
-                    foreach ($a in @($script:cfg.dock.apps)) {
-                        if ($a.name -and $a.name.ToLower() -like "*$ql*") {
-                            $appRef = $a
-                            $resList += [pscustomobject]@{ Label = "🚀  $($a.name)  (Dock)"; Action = { Launch-App $appRef }.GetNewClosure() }
-                        }
-                    }
-                    $smApps = @()
-                    try { $smApps = Get-StartMenuApps } catch { }
-                    foreach ($sa in $smApps) {
-                        if ($sa.name -and $sa.name.ToLower() -like "*$ql*") {
-                            $pRef = $sa.path
-                            $resList += [pscustomobject]@{ Label = "💠  $($sa.name)"; Action = { Start-Process -FilePath $pRef }.GetNewClosure() }
-                            if ($resList.Count -ge 14) { break }
-                        }
-                    }
-                    # 4) Desktop & Documents files
-                    foreach ($rootDir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('MyDocuments'), (Join-Path $env:USERPROFILE 'Downloads'))) {
-                        if ($resList.Count -ge 18) { break }
-                        if (-not (Test-Path -LiteralPath $rootDir)) { continue }
-                        foreach ($f in (Get-ChildItem -LiteralPath $rootDir -ErrorAction SilentlyContinue | Where-Object { $_.Name.ToLower() -like "*$ql*" } | Select-Object -First 4)) {
-                            $fPath = $f.FullName
-                            $ic = if ($f.PSIsContainer) { '📁' } else { '📄' }
-                            $resList += [pscustomobject]@{ Label = "$ic  $($f.Name)"; Action = { Start-Process -FilePath $fPath }.GetNewClosure() }
-                        }
-                    }
-                }
-
-                $script:spotCtl.items = @($resList | Select-Object -First 15)
-                foreach ($it in $script:spotCtl.items) {
-                    $li = New-Object System.Windows.Controls.ListBoxItem
-                    $li.Content = $it.Label
-                    $li.Padding = Th 8 6 8 6
-                    [void]$lb.Items.Add($li)
-                }
-                if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = 0 }
-            }
-
-            $tb.Add_TextChanged($refreshResults)
+            $tb.Add_TextChanged({ Update-SpotlightResults })
             $tb.Add_PreviewKeyDown({
                 param($s, $e)
-                if ($e.Key -eq 'Escape') { $sw.Hide(); $e.Handled = $true }
-                elseif ($e.Key -eq 'Return') { & $runSelected; $e.Handled = $true }
-                elseif ($e.Key -eq 'Down') { if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = [math]::Min($lb.Items.Count - 1, $lb.SelectedIndex + 1) }; $e.Handled = $true }
-                elseif ($e.Key -eq 'Up') { if ($lb.Items.Count -gt 0) { $lb.SelectedIndex = [math]::Max(0, $lb.SelectedIndex - 1) }; $e.Handled = $true }
+                if ($e.Key -eq 'Escape') { if ($script:spotWin) { $script:spotWin.Hide() }; $e.Handled = $true }
+                elseif ($e.Key -eq 'Return') { Invoke-SpotlightRun; $e.Handled = $true }
+                elseif ($e.Key -eq 'Down') { if ($script:spotCtl.lb.Items.Count -gt 0) { $script:spotCtl.lb.SelectedIndex = [math]::Min($script:spotCtl.lb.Items.Count - 1, $script:spotCtl.lb.SelectedIndex + 1) }; $e.Handled = $true }
+                elseif ($e.Key -eq 'Up') { if ($script:spotCtl.lb.Items.Count -gt 0) { $script:spotCtl.lb.SelectedIndex = [math]::Max(0, $script:spotCtl.lb.SelectedIndex - 1) }; $e.Handled = $true }
             })
-            $lb.Add_MouseDoubleClick({ & $runSelected })
-            $sw.Add_Deactivated({ try { $sw.Hide() } catch { } })
+            $lb.Add_MouseDoubleClick({ Invoke-SpotlightRun })
+            $sw.Add_Deactivated({ try { if ($script:spotWin) { $script:spotWin.Hide() } } catch { } })
         }
+
         $script:spotCtl.tb.Text = ''
+        Update-SpotlightResults
         $script:spotWin.Show()
+        $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($script:spotWin)).Handle
+        if ($hwnd -ne [IntPtr]::Zero) {
+            $fg = [UDWin]::GetForegroundWindow()
+            $fgTid = [UDWin]::GetWindowThreadProcessId($fg, [ref]([uint32]0))
+            $myTid = [UDWin]::GetCurrentThreadId()
+            if ($fgTid -ne 0 -and $fgTid -ne $myTid) {
+                [void][UDWin]::AttachThreadInput($myTid, $fgTid, $true)
+                [void][UDWin]::SetForegroundWindow($hwnd)
+                [void][UDWin]::BringWindowToTop($hwnd)
+                [void][UDWin]::AttachThreadInput($myTid, $fgTid, $false)
+            } else {
+                [void][UDWin]::SetForegroundWindow($hwnd)
+            }
+        }
         $script:spotWin.Activate()
         $script:spotCtl.tb.Focus()
+        [System.Windows.Input.Keyboard]::Focus($script:spotCtl.tb)
     } catch { Write-WidgetError $_ 'spotlight search' }
 }
 
@@ -7158,6 +7193,13 @@ $script:hotkeyTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:hotkeyTimer.Interval = [TimeSpan]::FromMilliseconds(85)
 $script:hotkeyTimer.Add_Tick({
     try {
+        if ($script:spotWin -and $script:spotWin.IsVisible) {
+            $sh = (New-Object System.Windows.Interop.WindowInteropHelper($script:spotWin)).Handle
+            $fg = [UDWin]::GetForegroundWindow()
+            if ($sh -ne [IntPtr]::Zero -and $fg -ne [IntPtr]::Zero -and $fg -ne $sh) {
+                $script:spotWin.Hide()
+            }
+        }
         $alt = (([UDWin]::GetAsyncKeyState(0x12) -band 0x8000) -ne 0)
         $ctrl = (([UDWin]::GetAsyncKeyState(0x11) -band 0x8000) -ne 0)
         if ($alt -and -not $ctrl) {
