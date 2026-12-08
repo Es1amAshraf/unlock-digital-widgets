@@ -21,7 +21,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$script:AppVersion = '1.3.0'
+$script:AppVersion = '1.5.0'
 $script:AppName = 'UNLOCK DIGITAL Desktop Widgets'
 $script:PkgRoot = Split-Path -Parent $PSScriptRoot
 $script:Payload = Join-Path $script:PkgRoot 'payload'

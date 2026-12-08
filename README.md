@@ -86,10 +86,12 @@
 
 ## 🚀 Quick Installation | التثبيت السريع
 
-1. Download the latest release from [GitHub Releases](../../releases) (`UNLOCK-DIGITAL-Widgets-v1.5.0.zip`).  
+1. Download the latest release from [GitHub Releases](../../releases) (`UNLOCK-DIGITAL-Widgets-v1.5.0.zip`) and extract it.  
    حمّل أحدث إصدار من صفحة Releases وفك الضغط.
-2. Double-click `Install.cmd` and choose your options (Auto-Start, Watchdog, Shortcuts, Wallpaper).  
-   اضغط مرتين على `Install.cmd` واختر الإعدادات المناسبة واضغط **Install**.
+2. Choose the installer matching your Windows version:
+   - **Windows 10 (Native C# WPF Installer):** Double-click **`Setup-Win10.exe`** (native glassmorphic setup wizard).
+   - **Windows 11 (SmartScreen-Friendly Script Installer):** Double-click **`Install-Win11.bat`** (launches the WPF setup directly via script to avoid Windows 11 unsigned-EXE SmartScreen blocks).
+   - **اختر المثبت المناسب لنسخة الويندوز:** استخدم **`Setup-Win10.exe`** على ويندوز 10، أو **`Install-Win11.bat`** على ويندوز 11 لتفادي حظر SmartScreen للملفات التنفيذية غير الموقعة.
 3. **Requirements | المتطلبات:** Windows 10 / 11 • PowerShell 5.1 (built-in) • .NET Framework 4.7.2+ • No Admin rights required.
 
 ---
